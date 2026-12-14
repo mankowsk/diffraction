@@ -158,10 +158,10 @@ class ReciprocalVisualization(DiffractionScene):
         self._add_frame_triad(self.origin + np.array([-2.0 * r, 0.0, -1.1 * r]), length=0.4 * r, radius=0.005)
 
     def _add_to_env(self) -> None:
-        self.env.add(self.lattice)
+        self.lattice_handle = self.env.add_robot(self.lattice)
         super()._add_to_env()
         for h in self.highlights:
-            self.env.add(h)
+            self.env.add_shape(h)
         for p in (self.sphere_pool, self.limiting_pool, self.k_i_pool, self.k_f_pool, self.q_pool, *self.beam_sets):
             p.attach(self.env)
 

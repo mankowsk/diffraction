@@ -1,10 +1,9 @@
 """Shared base for SWIFT views driven by diffractometer angles (lab and reciprocal space).
 
-SWIFT limitations handled here: the geometry (size) of a shape cannot change after it was
-added to the scene (no "shape_update" handler in the front end; it would block), only its
-pose, and ``env.remove()`` breaks ``env.step()``. Shapes whose size depends on the angles or
-the energy therefore come from a :class:`ShapePool` (one shape per rounded size; unused ones
-are parked below the floor).
+Changing a shape's geometry (size) makes SWIFT re-create it in the browser (``shape_update``),
+whereas pose changes are cheap.  Shapes whose size depends on the angles or the energy therefore
+come from a :class:`ShapePool` (one shape per rounded size; unused ones are parked below the
+floor), so dragging the angle sliders only moves shapes.
 """
 
 from typing import TYPE_CHECKING, Any, Callable, Mapping
@@ -90,7 +89,7 @@ class ShapePool:
         """Add the shapes created so far to ``env``; later ones are added on creation."""
         self.env = env
         for shape in self.shapes.values():
-            env.add(shape)
+            env.add_shape(shape)
 
     def show(self, size: float, shape_pose) -> Any:
         """Show the shape of (rounded) ``size`` at ``shape_pose`` and hide the previous one."""
@@ -102,7 +101,7 @@ class ShapePool:
             shape.T = shape_pose
             self.shapes[size] = shape
             if self.env is not None:
-                self.env.add(shape)
+                self.env.add_shape(shape)
         self.shapes[size].T = shape_pose
         self.current = size
         return self.shapes[size]
@@ -130,7 +129,7 @@ class ShapeSet:
         self.env = env
         for shapes in self.sets.values():
             for shape in shapes:
-                env.add(shape)
+                env.add_shape(shape)
 
     def show(self, size: float, poses: list) -> None:
         """Show ``len(poses)`` (at most ``n``) shapes of (rounded) ``size``; hide all others."""
@@ -144,7 +143,7 @@ class ShapeSet:
             for shape in self.sets[size]:
                 shape.T = hidden
                 if self.env is not None:
-                    self.env.add(shape)
+                    self.env.add_shape(shape)
         for i, shape in enumerate(self.sets[size]):
             shape.T = poses[i] if i < len(poses) else hidden
         self.current = size
@@ -240,7 +239,7 @@ class DiffractionScene(SwiftScene):
     def _add_to_env(self) -> None:
         """Add all shapes to ``self.env`` (called once after launching)."""
         for shape in self.shapes.values():
-            self.env.add(shape)
+            self.env.add_shape(shape)
 
     def _update_shapes(self) -> None:
         raise NotImplementedError
@@ -258,19 +257,20 @@ class DiffractionScene(SwiftScene):
             look_at = self.origin + self.CAMERA_LOOK_AT
         self.env.set_camera_pose(list(position), list(look_at))
 
-    def show(self, angles: Any = None, browser: str | None = None):
+    def show(self, angles: Any = None, notebook: bool = False, browser: str | None = None, **launch_kwargs):
         """Launch SWIFT and draw the scene.
 
         Args:
             angles: Initial angles (dict, ``calc_angles`` row or diffcalc ``Position``);
                 default all zero
-            browser: As in :meth:`SwiftScene._launch`; ``"headless"`` for snapshots
+            notebook, browser, **launch_kwargs: As in :meth:`SwiftScene._launch`
+                (``browser="headless"`` for snapshots)
 
         Returns:
             self
         """
         if self.env is None:
-            self._launch(browser)
+            self._launch(notebook=notebook, browser=browser, **launch_kwargs)
             self._add_to_env()
             self.set_camera()
         self.set_angles(angles if angles is not None else {})

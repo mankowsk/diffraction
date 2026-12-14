@@ -4,13 +4,16 @@ This module provides tools for visualizing crystal unit cells, atomic positions,
 and phonon mode animations using SWIFT and the Robotics Toolbox.
 """
 
+from pathlib import Path
+from typing import TYPE_CHECKING, Callable, Sequence
+
 import numpy as np
-from typing import TYPE_CHECKING
 
 from diffraction.visualization.scene import SwiftScene, VisualizationError
 
 if TYPE_CHECKING:
     from diffraction.core.crystal import Crystal
+    from diffraction.visualization.motion import Trails, VectorArrow
 
 
 class CrystalVisualization(SwiftScene):
@@ -26,6 +29,7 @@ class CrystalVisualization(SwiftScene):
         site_index: Maps each atom identifier to the index of its lattice site; periodic
             images of a site on the cell boundary share the same index
         atoms: Dictionary mapping atom identifiers to Robot objects
+        handles: SWIFT ``AssemblyHandle`` of each atom (owns its live joint state ``q``)
         planes: Dictionary mapping plane indices to Robot objects
         scale: Scaling factor for visualization (default 0.1)
         env: SWIFT environment instance
@@ -44,6 +48,8 @@ class CrystalVisualization(SwiftScene):
         "O": (1.0, 0.0, 0.0, 1.0),
         "Sr": (1.0, 0.64, 0.0, 1.0),
         "Ti": (0.2, 0.2, 1.0, 1.0),
+        "Li": (0.55, 0.85, 0.35, 1.0),
+        "Nb": (0.30, 0.55, 0.85, 1.0),
     }
 
     def __init__(self, crystal: "Crystal", scale: float = 0.1, offset: np.ndarray | None = None) -> None:
@@ -61,8 +67,10 @@ class CrystalVisualization(SwiftScene):
         self.crystal = crystal
         self.multiplicity: list[int] = []
         self.atoms: dict[str, object] = {}
+        self.handles: dict[str, object] = {}
         self.site_index: dict[str, int] = {}
         self.planes: dict[int, object] = {}
+        self._plane_handles: dict[int, object] = {}
         self.scale = scale
         self.offset = offset if offset is not None else np.array([0.0, 0.0, 0.1])
         self.default_look_at = self.offset
@@ -95,8 +103,7 @@ class CrystalVisualization(SwiftScene):
         except ImportError as e:
             raise VisualizationError(
                 "Visualization dependencies not found. Install with:\n"
-                "  pip install git+https://github.com/mankowsk/swift.git\n"
-                "  pip install git+https://github.com/PhilFreeman/robotics-toolbox-python.git"
+                "  pip install 'swift-sim[nb]>=2.2' 'roboticstoolbox-python>=1.5'"
             ) from e
 
         multiplicity = []
@@ -204,10 +211,41 @@ class CrystalVisualization(SwiftScene):
                 "SWIFT environment not initialized. Call show() before add_atoms()."
             )
 
-        for atom in self.atoms.values():
-            self.env.add(atom)
+        for atom_id, atom in self.atoms.items():
+            self.handles[atom_id] = self.env.add_robot(atom)
 
-    def show(self, browser: str | None = None) -> None:
+    def _set_q(self, atom_id: str, q: np.ndarray) -> None:
+        """Set the joint state of an atom through its SWIFT handle."""
+        self.handles[atom_id].q = q
+
+    @property
+    def n_sites(self) -> int:
+        """Number of lattice sites (periodic images share a site)."""
+        return len(set(self.site_index.values()))
+
+    def site_positions(self, displacement: np.ndarray | None = None, exaggeration: float = 1.0) -> np.ndarray:
+        """Scene positions (n_sites, 3) of one representative sphere per lattice site.
+
+        Args:
+            displacement: Optional Cartesian displacements in Å (n_sites, 3)
+            exaggeration: Extra factor applied to the displacements
+        """
+        pos = np.zeros((self.n_sites, 3))
+        for atom_id, atom in self.atoms.items():
+            site = self.site_index[atom_id]
+            if atom_id.endswith("_0"):
+                pos[site] = atom.q0
+        if displacement is not None:
+            pos = pos + np.asarray(displacement) * self.scale * exaggeration
+        return pos
+
+    def reduced_to_cartesian(self, u_reduced: np.ndarray) -> np.ndarray:
+        """Convert displacements in reduced coordinates (..., 3) to the Cartesian frame of the
+        scene (xrayutilities ``a1, a2, a3``, Å)."""
+        A = np.array([self.crystal.xucalc.a1, self.crystal.xucalc.a2, self.crystal.xucalc.a3], dtype=float)
+        return np.asarray(u_reduced) @ A
+
+    def show(self, notebook: bool = False, browser: str | None = None, **launch_kwargs) -> None:
         """Display the crystal structure in a SWIFT visualization window.
 
         This method initializes the SWIFT environment (if not already created),
@@ -217,9 +255,9 @@ class CrystalVisualization(SwiftScene):
         3D crystal structure.
 
         Args:
-            browser: Browser passed to SWIFT (e.g. ``"notebook"``, ``"firefox"``; default:
-                system browser). ``"headless"`` renders in a headless Chrome without a
-                window (requires Playwright); use :meth:`snapshot` to save images.
+            notebook, browser, **launch_kwargs: As in :meth:`SwiftScene._launch`
+                (``notebook=True``: viewer in the cell output; ``browser="headless"`` for
+                snapshots; ``ground="light"`` for a light ground plane)
 
         Raises:
             VisualizationError: If SWIFT cannot be imported or initialized.
@@ -227,7 +265,7 @@ class CrystalVisualization(SwiftScene):
         if self.env is not None:
             self.env.reset()
         else:
-            self._launch(browser)
+            self._launch(notebook=notebook, browser=browser, **launch_kwargs)
 
         self.add_atoms()
 
@@ -291,9 +329,85 @@ class CrystalVisualization(SwiftScene):
 
             # Apply the displacement of each site to all its periodic images
             for atom_id, atom in self.atoms.items():
-                atom.q = atom.q0 + dq[self.site_index[atom_id]] * self.scale * scale
+                self._set_q(atom_id, atom.q0 + dq[self.site_index[atom_id]] * self.scale * scale)
 
             self.env.step(dt=dt)
+
+    def animate_displacements(
+        self,
+        displacements: np.ndarray,
+        t: np.ndarray | None = None,
+        frame: str = "cartesian",
+        dt: float = 0.04,
+        exaggeration: float = 1.0,
+        trails: "Trails | None" = None,
+        arrows: Sequence[tuple["VectorArrow", Callable[[int], tuple[np.ndarray, np.ndarray]]]] = (),
+        label: bool | str = True,
+        callback: Callable[[int], None] | None = None,
+        repeat: int = 1,
+    ) -> None:
+        """Animate arbitrary per-site displacements u_n(t), e.g. measured trajectories.
+
+        Args:
+            displacements: Array (n_frames, n_sites, 3) in Å, site order of
+                ``crystal.xucalc.lattice.base()`` (same as the phonon vectors)
+            t: Time axis (n_frames,) shown in the label (e.g. ps); default: frame index
+            frame: ``"cartesian"`` (scene/xrayutilities Cartesian frame) or ``"reduced"``
+                (fractions of a1, a2, a3; converted with :meth:`reduced_to_cartesian`)
+            dt: Real time per frame in seconds (SWIFT runs in real time)
+            exaggeration: Extra factor for the displacements (positions stay true to scale)
+            trails: Optional :class:`~diffraction.visualization.motion.Trails` (one per site;
+                attached here if not attached yet)
+            arrows: Sequence of ``(VectorArrow, f)`` with ``f(i) -> (origin, vector)`` in scene
+                coordinates for frame i (attached here if needed)
+            label: Show the time in a SWIFT side-panel label (str: format, e.g. ``"t = {:.3f} ps"``)
+            callback: Called as ``callback(i)`` after each frame (e.g. to move a plot cursor)
+            repeat: Number of loops through the frames
+
+        """
+        if self.env is None:
+            raise VisualizationError("SWIFT environment not initialized. Call show() first.")
+        U = np.asarray(displacements, dtype=float)
+        if frame == "reduced":
+            U = self.reduced_to_cartesian(U)
+        elif frame != "cartesian":
+            raise ValueError("frame must be 'cartesian' or 'reduced'")
+        if U.ndim != 3 or U.shape[1:] != (self.n_sites, 3):
+            raise ValueError(f"displacements must have shape (n_frames, {self.n_sites}, 3), got {U.shape}")
+        if t is None:
+            t = np.arange(len(U))
+
+        if trails is not None and trails._history is None:
+            trails.attach(self.env, self.site_positions(U[0], exaggeration))
+        for arrow, _ in arrows:
+            if arrow.shape is None:
+                arrow.attach(self.env)
+        lab = None
+        if label:
+            import swift
+
+            fmt = label if isinstance(label, str) else "t = {:.3f}"
+            lab = getattr(self, "_time_label", None)
+            if lab is None:  # one label per scene, reused by later animations
+                lab = swift.Label(fmt.format(t[0]))
+                self.env.add_ui(lab)
+                self._time_label = lab
+
+        for _ in range(int(repeat)):
+            if trails is not None:
+                trails.reset(self.site_positions(U[0], exaggeration))
+            for i, u in enumerate(U):
+                for atom_id, atom in self.atoms.items():
+                    self._set_q(atom_id, atom.q0 + u[self.site_index[atom_id]] * self.scale * exaggeration)
+                if trails is not None:
+                    trails.update(self.site_positions(u, exaggeration))
+                for arrow, f in arrows:
+                    arrow.update(*f(i))
+                if lab is not None:
+                    lab.label = fmt.format(t[i])
+                self.env.step(dt=dt)
+                if callback is not None:
+                    callback(i)
 
     def add_white_planes(self, distance: float = 0.0) -> None:
         """Add white reference planes to the visualization scene.
@@ -329,23 +443,16 @@ class CrystalVisualization(SwiftScene):
         ]
 
         for idx, (plane_name, axis) in enumerate(plane_configs):
+            from roboticstoolbox.models.URDF.URDFRobot import URDF_file
+
             try:
-                links, name, urdf_string, urdf_filepath = rtb.Robot.URDF_read(
-                    f"./plane_{plane_name}.urdf",
-                    tld="/Users/hello/switchdrive/python/tools/atomic_motions",
-                )
+                links, name, _ = URDF_file(Path(__file__).parent / "models" / f"plane_{plane_name}.urdf")
+                plane = rtb.Robot(links, name=name)
             except Exception as e:
                 raise VisualizationError(f"Failed to load plane_{plane_name}.urdf: {e}") from e
 
-            plane = rtb.Robot(
-                links,
-                name=name,
-                urdf_string=urdf_string,
-                urdf_filepath=urdf_filepath,
-            )
-
             self.planes[idx] = plane
-            self.env.add(plane)
+            self._plane_handles[idx] = self.env.add_robot(plane)
 
         self.set_plane_distance(distance)
 
@@ -366,11 +473,18 @@ class CrystalVisualization(SwiftScene):
         # Set positions for xy-plane (index 2) and xz-plane (index 1)
         for idx, plane in self.planes.items():
             if idx < 2:
-                plane.q[idx] = distance
+                handle = self._plane_handles[idx]
+                q = np.array(handle.q, dtype=float)
+                q[idx] = distance
+                handle.q = q
 
         self.env.step(0.05)
 
-    def add_lattice_vectors(self, colors: dict[str, tuple[float, float, float, float]] | None = None) -> None:
+    def add_lattice_vectors(
+        self,
+        colors: dict[str, tuple[float, float, float, float]] | None = None,
+        thickness: float = 0.012,
+    ) -> None:
         """Add lattice vectors to the visualization scene.
 
         This method adds three arrow objects representing the unit cell lattice vectors
@@ -379,6 +493,8 @@ class CrystalVisualization(SwiftScene):
         Args:
             colors: Optional dict mapping 'a1', 'a2', 'a3' to RGBA color tuples.
                     Defaults to red for a1, green for a2, blue for a3.
+            thickness: Shaft radius as a fraction of the shortest lattice vector
+                    (default 0.012; the cone is 5x wider)
 
         Raises:
             VisualizationError: If SWIFT environment is not initialized.
@@ -417,7 +533,7 @@ class CrystalVisualization(SwiftScene):
         # Same thickness for all arrows, set by the shortest lattice vector, so that
         # anisotropic cells (e.g. c >> a) don't get a disproportionately thick arrow
         min_length = min(np.linalg.norm(vec) for _, vec in lattice_vectors) * self.scale
-        shaft_radius = max(0.001, min_length * 0.03)
+        shaft_radius = max(0.0005, min_length * thickness)
         cone_scale = shaft_radius * 5.0  # Maintain ~5:1 ratio
 
         for vec_name, vec in lattice_vectors:
@@ -450,4 +566,4 @@ class CrystalVisualization(SwiftScene):
             # [x, y, z, phi, theta] = [start_x, start_y, start_z, azimuth, polar_angle]
             vec_arrow.q = np.array([start_pos[0], start_pos[1], start_pos[2], phi, theta])
 
-            self.env.add(vec_arrow)
+            self.env.add_robot(vec_arrow)

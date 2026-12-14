@@ -525,15 +525,18 @@ class Crystal:
         """
         return 12398.419843320025 / lam
 
-    def show_unit_cell(self, distance: float = 0.0,  browser: str | None = None) -> object:
+    def show_unit_cell(self, distance: float = 0.0, notebook: bool = False, browser: str | None = None,
+                       **launch_kwargs: Any) -> object:
         """Display the crystal unit cell with reference planes.
 
         This method creates a visualization of the crystal structure without
         any phonon displacements, showing only the equilibrium atomic positions.
 
         Args:
-            browser: which browser to open. For jupyter notebook or jupyterlab, use browser="notebook"
             distance: Distance for reference planes from origin (default 0.0)
+            notebook: Show the viewer in the notebook cell output (SWIFT ``launch(notebook=True)``)
+            browser: Browser for SWIFT (default: system browser); ``"headless"`` for snapshots
+            **launch_kwargs: Passed to the launch (e.g. ``ground="light"``, ``lights``)
 
         Raises:
             ValueError: If xucalc is not initialized (load from CIF first)
@@ -556,18 +559,21 @@ class Crystal:
 
         vis = CrystalVisualization(self, scale=0.1)
         vis.create_atoms()
-        vis.show(browser=browser)
+        vis.show(notebook=notebook, browser=browser, **launch_kwargs)
         vis.add_lattice_vectors()
         return vis
 
-    def show_lab(self, angles: Any = None, energy: float = 9000.0, browser: str | None = None, **kwargs: Any) -> object:
+    def show_lab(self, angles: Any = None, energy: float = 9000.0, notebook: bool = False, browser: str | None = None,
+                 ground: str = "dark", lighting: str = "bright", **kwargs: Any) -> object:
         """Show the diffraction geometry in the lab with a schematic 4S+2D diffractometer.
 
         Args:
             angles: Diffractometer angles: dict (degrees, ``gamma`` or ``nu``), one row of
                 ``calc_angles(...)`` or a diffcalc ``Position``; default all zero
             energy: X-ray energy in eV
+            notebook: Show the viewer in the notebook cell output
             browser: Browser for SWIFT; ``"headless"`` for snapshots (``vis.snapshot``)
+            ground, lighting: Scene style, see ``SwiftScene._launch`` (e.g. ``ground="light"``)
             **kwargs: Passed to ``LabVisualization`` (drawing sizes, diffractometer dimensions)
 
         Returns:
@@ -575,16 +581,20 @@ class Crystal:
         """
         from diffraction.visualization.lab_view import LabVisualization
 
-        return LabVisualization(self, energy, **kwargs).show(angles, browser=browser)
+        return LabVisualization(self, energy, **kwargs).show(angles, notebook=notebook, browser=browser, ground=ground, lighting=lighting)
 
-    def show_reciprocal(self, angles: Any = None, energy: float = 9000.0, browser: str | None = None, **kwargs: Any) -> object:
+    def show_reciprocal(self, angles: Any = None, energy: float = 9000.0, notebook: bool = False,
+                        browser: str | None = None, ground: str = "dark", lighting: str = "bright",
+                        **kwargs: Any) -> object:
         """Show the Ewald sphere and the reciprocal lattice in the lab for a set of angles.
 
         Args:
             angles: Diffractometer angles: dict (degrees, ``gamma`` or ``nu``), one row of
                 ``calc_angles(...)`` or a diffcalc ``Position``; default all zero
             energy: X-ray energy in eV
+            notebook: Show the viewer in the notebook cell output
             browser: Browser for SWIFT; ``"headless"`` for snapshots (``vis.snapshot``)
+            ground, lighting: Scene style, see ``SwiftScene._launch`` (e.g. ``ground="light"``)
             **kwargs: Passed to ``ReciprocalVisualization`` (``q_max``, ``tolerance``, ...)
 
         Returns:
@@ -592,7 +602,7 @@ class Crystal:
         """
         from diffraction.visualization.reciprocal_view import ReciprocalVisualization
 
-        return ReciprocalVisualization(self, energy, **kwargs).show(angles, browser=browser)
+        return ReciprocalVisualization(self, energy, **kwargs).show(angles, notebook=notebook, browser=browser, ground=ground, lighting=lighting)
 
     def show_phonon(
         self,

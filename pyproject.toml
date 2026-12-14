@@ -29,8 +29,11 @@ dev = [
 ]
 
 visualization = [
-    "swift-sim @ git+https://github.com/mankowsk/swift.git",
-    "roboticstoolbox-python @ git+https://github.com/PhilFreeman/robotics-toolbox-python.git",
+    "swift-sim[nb]>=2.2",
+    "spatialgeometry>=1.4.2",
+    "roboticstoolbox-python>=1.5",
+    "ipywidgets",
+    "plotly",
 ]
 
 # Optional: DFT phonon import (phonopy YAML) and conventional cells (Crystal.from_dft(cell="conventional"))

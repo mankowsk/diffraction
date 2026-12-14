@@ -114,7 +114,7 @@ def lab_view_widget(
     crystal: "Crystal",
     energy: float,
     hkl: tuple[int, int, int] | None = None,
-    browser: str | None = "notebook",
+    notebook: bool = True,
     vis: LabVisualization | None = None,
 ) -> tuple[LabVisualization, Any]:
     """Lab view with angle controls (see :func:`angle_controls`).
@@ -128,14 +128,14 @@ def lab_view_widget(
         crystal: Crystal with a UB matrix
         energy: X-ray energy in eV
         hkl: Reflection whose ``calc_angles`` solutions are offered initially (optional)
-        browser: SWIFT browser (default ``"notebook"``: scene embedded in the cell output)
+        notebook: Show the scene in the cell output (default True; False: system browser)
         vis: Existing :class:`LabVisualization` to control instead of creating one
 
     Returns:
         tuple: (LabVisualization, ipywidgets.VBox with the controls)
     """
     if vis is None:
-        vis = LabVisualization(crystal, energy).show(browser=browser)
+        vis = LabVisualization(crystal, energy).show(notebook=notebook)
     return vis, angle_controls(crystal, energy, vis, hkl)
 
 
@@ -143,7 +143,7 @@ def reciprocal_view_widget(
     crystal: "Crystal",
     energy: float,
     hkl: tuple[int, int, int] | None = None,
-    browser: str | None = "notebook",
+    notebook: bool = True,
     vis: ReciprocalVisualization | None = None,
 ) -> tuple[ReciprocalVisualization, Any]:
     """Reciprocal-space (Ewald) view with angle controls (see :func:`angle_controls`).
@@ -152,12 +152,12 @@ def reciprocal_view_widget(
         crystal: Crystal with a UB matrix
         energy: X-ray energy in eV
         hkl: Reflection whose ``calc_angles`` solutions are offered initially (optional)
-        browser: SWIFT browser (default ``"notebook"``)
+        notebook: Show the scene in the cell output (default True; False: system browser)
         vis: Existing :class:`ReciprocalVisualization` to control instead of creating one
 
     Returns:
         tuple: (ReciprocalVisualization, ipywidgets.VBox with the controls)
     """
     if vis is None:
-        vis = ReciprocalVisualization(crystal, energy).show(browser=browser)
+        vis = ReciprocalVisualization(crystal, energy).show(notebook=notebook)
     return vis, angle_controls(crystal, energy, vis, hkl)

@@ -146,7 +146,7 @@ class LabVisualization(DiffractionScene):
         self._add_frame_triad(np.array([-0.6, 0.6, 0.02]))
 
     def _add_to_env(self) -> None:
-        self.env.add(self.robot)
+        self.robot_handle = self.env.add_robot(self.robot)
         super()._add_to_env()
         self.q_pool.attach(self.env)
         for shape_set in (*self.beam_sets, self.hit_markers):
@@ -183,7 +183,11 @@ class LabVisualization(DiffractionScene):
     def _update_shapes(self) -> None:
         sw = self.geometry.in_frame("swift")
         o = self.origin
-        self.robot.q = np.radians([self._angles[j] for j in JOINTS])
+        q = np.radians([self._angles[j] for j in JOINTS])
+        if getattr(self, "robot_handle", None) is not None:
+            self.robot_handle.q = q
+        else:  # before the scene is launched
+            self.robot.q = q
 
         k = np.linalg.norm(sw["k_i"])
         k_i_dir = sw["k_i"] / k

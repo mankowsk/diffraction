@@ -218,8 +218,10 @@ def load_diffractometer(**dimensions: float):
         tld, file = tmp.parent, tmp.name
     else:
         tld, file = MODELS_DIR, URDF_FILE
-    links, name, urdf_string, urdf_filepath = rtb.Robot.URDF_read(file, tld=str(tld))
-    robot = rtb.Robot(links, name=name, urdf_string=urdf_string, urdf_filepath=urdf_filepath)
+    from roboticstoolbox.models.URDF.URDFRobot import URDF_file
+
+    links, name, _ = URDF_file(Path(tld) / file)
+    robot = rtb.Robot(links, name=name)
     robot.base = sm.SE3.Tz(sample_height(**dimensions))
     order = [robot.link_dict[j].jindex for j in JOINTS]
     if order != list(range(len(JOINTS))):

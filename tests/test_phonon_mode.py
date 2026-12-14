@@ -188,11 +188,19 @@ def test_animation_moves_all_periodic_images():
     vis = CrystalVisualization(crystal, scale=0.1)
     vis.create_atoms()
 
-    class StubEnv:
+    class StubHandle:
+        def __init__(self, robot):
+            self.q = np.array(robot.q, dtype=float)
+
+    class StubEnv:  # avoid launching a browser; mimics SWIFT's add_robot() -> handle
+        def add_robot(self, robot):
+            return StubHandle(robot)
+
         def step(self, dt):
             pass
 
-    vis.env = StubEnv()  # avoid launching a browser
+    vis.env = StubEnv()
+    vis.add_atoms()
     n_sites = len(set(vis.site_index.values()))
     assert len(vis.atoms) > n_sites  # boundary atoms have periodic images
 
@@ -200,7 +208,7 @@ def test_animation_moves_all_periodic_images():
     u[0] = [0.0, 0.0, 1.0]
     vis.animate(vectors=u, amplitudes=np.array([1.0]), dt=0)
     for atom_id, atom in vis.atoms.items():
-        np.testing.assert_allclose(atom.q - atom.q0, 0.1 * u[vis.site_index[atom_id]], atol=1e-12)
+        np.testing.assert_allclose(vis.handles[atom_id].q - atom.q0, 0.1 * u[vis.site_index[atom_id]], atol=1e-12)
 
     with pytest.raises(ValueError, match="lattice sites"):
         vis.animate(vectors=np.zeros((n_sites + 1, 3)), amplitudes=np.array([1.0]))

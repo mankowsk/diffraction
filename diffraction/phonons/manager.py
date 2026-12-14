@@ -236,6 +236,7 @@ class PhononsManager:
         scale: float = 1.0,
         dt: float = 0.05,
         amplitudes: np.ndarray | Callable[[np.ndarray], np.ndarray] | None = None,
+        notebook: bool = False,
         browser: str | None = None,
         vis: str | None = None,
     ) -> object:
@@ -255,7 +256,8 @@ class PhononsManager:
                        displacement d in Angstrom. If None, uses a sine modulation with 0.2 Angstrom
                        maximum displacement,
                        If 0, only shows static view.
-            browser: which browser to open. For jupyter notebook or jupyterlab, use browser="notebook" else None
+            notebook: Show the viewer in the notebook cell output (SWIFT ``launch(notebook=True)``)
+            browser: Browser for SWIFT (default: system browser); ``"headless"`` for snapshots
             vis: a visualisation instance of the crystal unit cell. If provided, the phonon will be shown in 
                        the given existing visualisation.
 
@@ -292,7 +294,7 @@ class PhononsManager:
         if vis is None:
             vis = CrystalVisualization(self.crystal, scale=scale)
             vis.create_atoms()
-            vis.show(browser=browser)
+            vis.show(notebook=notebook, browser=browser)
 
         if amplitudes is None:
             n = np.linspace(0,20*np.pi,250)
@@ -313,7 +315,7 @@ class PhononsManager:
         vis.animate(vectors=mode_vectors, amplitudes=amplitude_values, dt=dt)
         return vis
 
-    def show_unit_cell(self, distance: float = 0.0,  browser: str | None = None) -> object:
+    def show_unit_cell(self, distance: float = 0.0, notebook: bool = False, browser: str | None = None) -> object:
         """Display the crystal unit cell with reference planes.
 
         This method creates a visualization of the crystal structure without
@@ -321,7 +323,8 @@ class PhononsManager:
 
         Args:
             distance: Distance for reference planes from origin (default 0.0)
-            browser: which browser to open. For jupyter notebook or jupyterlab, use browser="notebook" else None
+            notebook: Show the viewer in the notebook cell output
+            browser: Browser for SWIFT (default: system browser); ``"headless"`` for snapshots
 
         Raises:
             ValueError: If xucalc is not initialized (load from CIF first)
@@ -344,7 +347,7 @@ class PhononsManager:
 
         vis = CrystalVisualization(self.crystal, scale=0.1)
         vis.create_atoms()
-        vis.show(browser=browser)
+        vis.show(notebook=notebook, browser=browser)
         return vis
 
     def add_from_dft(
