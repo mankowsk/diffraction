@@ -610,7 +610,11 @@ class Crystal:
         scale: float = 1.0,
         dt: float = 0.05,
         amplitudes: np.ndarray | None = None,
-    ) -> None:
+        notebook: bool = False,
+        browser: str | None = None,
+        vis: object | None = None,
+        trails: object | None = None,
+    ) -> object:
         """Display and optionally animate a phonon mode.
 
         This method creates a visualization of the crystal with atomic
@@ -623,6 +627,15 @@ class Crystal:
             dt: Time step in seconds for animation (default 0.05)
             amplitudes: Normal coordinate Q (Angstrom * sqrt(amu)) over time.
                        If None, a default sine animation is shown.
+            notebook: Show the viewer in the notebook cell output
+            browser: Browser for SWIFT (default: system browser); ``"headless"`` for snapshots
+            vis: Existing ``CrystalVisualization`` to animate in (default: a new one)
+            trails: Fading lines along the last positions of every atom: ``True`` (last 40
+                       frames), an int (number of frames) or a
+                       :class:`~diffraction.visualization.motion.Trails`
+
+        Returns:
+            CrystalVisualization instance
 
         Raises:
             ValueError: If xucalc is not initialized or no phonon modes registered
@@ -637,7 +650,7 @@ class Crystal:
             >>> import numpy as np
             >>> n = np.linspace(0, 20*np.pi, 500)
             >>> amplitudes = 0.5 * np.array([np.sin(n), np.cos(n)])
-            >>> crystal.show_phonon("soft_mode", amplitudes=amplitudes)
+            >>> crystal.show_phonon("soft_mode", amplitudes=amplitudes, trails=True)
         """
         if self.xucalc is None:
             raise ValueError(
@@ -645,7 +658,8 @@ class Crystal:
                 "Use Crystal.from_cif('name', 'path/to/file.cif')."
             )
 
-        self.phonons.show(mode_name=mode_name, scale=scale, dt=dt, amplitudes=amplitudes)
+        return self.phonons.show(mode_name=mode_name, scale=scale, dt=dt, amplitudes=amplitudes,
+                                 notebook=notebook, browser=browser, vis=vis, trails=trails)
 
     def save(self, basepath: str = "diffraction/data/") -> None:
         """Save crystal configuration to the specified directory.

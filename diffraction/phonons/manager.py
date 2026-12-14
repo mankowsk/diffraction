@@ -10,6 +10,7 @@ from .modes import AMU_KG, PhononConsistencyWarning, PhononMode
 if TYPE_CHECKING:
     import pandas as pd
     from diffraction.core.crystal import Crystal
+    from diffraction.visualization.motion import Trails
 
 
 class PhononsManager:
@@ -239,6 +240,7 @@ class PhononsManager:
         notebook: bool = False,
         browser: str | None = None,
         vis: str | None = None,
+        trails: "Trails | bool | int | None" = None,
     ) -> object:
         """Display and optionally animate a phonon mode.
 
@@ -260,6 +262,10 @@ class PhononsManager:
             browser: Browser for SWIFT (default: system browser); ``"headless"`` for snapshots
             vis: a visualisation instance of the crystal unit cell. If provided, the phonon will be shown in 
                        the given existing visualisation.
+            trails: Fading lines along the last positions of every atom: ``True`` (last 40 frames),
+                       an int (number of frames) or a :class:`~diffraction.visualization.motion.Trails`
+                       (e.g. ``Trails(vis.site_colors(), length=60, segments=3, sites=[0, 1])`` for
+                       smoother fading on fewer atoms; every trail segment costs ~1 ms per frame)
 
 
         Raises:
@@ -272,13 +278,16 @@ class PhononsManager:
 
         Example:
             >>> # Show a single mode statically
-            >>> vcrystal.phononsis = .show("soft_mode")
+            >>> vis = crystal.phonons.show("soft_mode")
             >>>
             >>> # Animate with sinusoidal amplitudes
             >>> import numpy as np
             >>> n = np.linspace(0, 20*np.pi, 500)
             >>> amplitudes = 0.5 * np.array([np.sin(n), np.cos(n)])
             >>> vis = crystal.phonons.show("soft_mode", amplitudes=amplitudes)
+            >>>
+            >>> # Trails along the last 60 frames of every atom
+            >>> vis = crystal.phonons.show("soft_mode", trails=60)
         """
         from diffraction.visualization import CrystalVisualization
 
@@ -312,7 +321,7 @@ class PhononsManager:
             amplitude_values = np.asarray(amplitudes)
 
         # Animate the mode
-        vis.animate(vectors=mode_vectors, amplitudes=amplitude_values, dt=dt)
+        vis.animate(vectors=mode_vectors, amplitudes=amplitude_values, dt=dt, trails=trails)
         return vis
 
     def show_unit_cell(self, distance: float = 0.0, notebook: bool = False, browser: str | None = None) -> object:

@@ -137,13 +137,7 @@ class CrystalVisualization(SwiftScene):
                             atom_id = f"{a.name}{num}_{mult}"
                             #print(f"{atom_id} {np.round(np.array(vecpos), 2)}")
                             mult +=1
-                            # Determine color for the atom
-                            if a.name in self.COLORS:
-                                atom_color = self.COLORS[a.name]
-                            elif hasattr(a, "color"):
-                                atom_color = a.color
-                            else:
-                                atom_color = (1.0, 1.0, 1.0, 1.0)
+                            atom_color = self._atom_color(a)
 
                             # Apply scaling and offset to position
                             pos_scaled = np.array(vecpos) * self.scale + self.offset
@@ -218,6 +212,28 @@ class CrystalVisualization(SwiftScene):
         """Set the joint state of an atom through its SWIFT handle."""
         self.handles[atom_id].q = q
 
+    def _atom_color(self, atom) -> tuple[float, float, float, float]:
+        """RGBA color of an xrayutilities atom (``COLORS`` by element, else ``atom.color``, else white)."""
+        if atom.name in self.COLORS:
+            return self.COLORS[atom.name]
+        return getattr(atom, "color", (1.0, 1.0, 1.0, 1.0))
+
+    def site_colors(self) -> list[tuple[float, float, float, float]]:
+        """One RGBA color per lattice site (order of ``crystal.xucalc.lattice.base()``)."""
+        return [self._atom_color(site[0]) for site in self.crystal.xucalc.lattice.base()]
+
+    def _make_trails(self, trails: "Trails | bool | int | None") -> "Trails | None":
+        """``None``/``False``: no trails; ``Trails``: as is; ``True``: default trails with the
+        atom colors (last 40 frames); ``int``: same, keeping the last ``trails`` frames."""
+        if trails is None or trails is False:
+            return None
+        if isinstance(trails, (bool, int, np.integer)):
+            from diffraction.visualization.motion import Trails
+
+            length = 40 if trails is True else int(trails)
+            return Trails(self.site_colors(), length=length, segments=1, linewidth=3)
+        return trails
+
     @property
     def n_sites(self) -> int:
         """Number of lattice sites (periodic images share a site)."""
@@ -275,6 +291,7 @@ class CrystalVisualization(SwiftScene):
         amplitudes: list[np.ndarray],
         dt: float = 0.05,
         scale: float = 1.0,
+        trails: "Trails | bool | int | None" = None,
     ) -> None:
         """Animate atomic displacements along specified vectors.
 
@@ -292,6 +309,10 @@ class CrystalVisualization(SwiftScene):
             amplitudes: List of amplitude arrays over time (n_modes x n_timepoints)
             dt: Time step in seconds for the animation (default 0.05)
             scale: Additional exaggeration factor for the displacements (default 1.0)
+            trails: Fading lines along the last positions of every atom: ``True`` (last 40
+                frames), an int (number of frames) or a
+                :class:`~diffraction.visualization.motion.Trails` for full control
+                (``segments``, ``fade``, ``sites``, ...)
 
         Raises:
             VisualizationError: If SWIFT environment is not initialized.
@@ -322,16 +343,9 @@ class CrystalVisualization(SwiftScene):
                 f"but the visualization has {n_sites} lattice sites."
             )
 
-        # Transpose to iterate over time steps
-        for amplitude_step in np.asarray(amplitudes).T:
-            # Compute total displacement as weighted sum of all mode vectors
-            dq = np.sum([vec * amp for vec, amp in zip(vectors, amplitude_step)], axis=0)
-
-            # Apply the displacement of each site to all its periodic images
-            for atom_id, atom in self.atoms.items():
-                self._set_q(atom_id, atom.q0 + dq[self.site_index[atom_id]] * self.scale * scale)
-
-            self.env.step(dt=dt)
+        # Total displacement per frame: weighted sum of all mode vectors (n_frames, n_sites, 3)
+        U = np.einsum("mt,msc->tsc", np.asarray(amplitudes, dtype=float), np.asarray(vectors, dtype=float))
+        self.animate_displacements(U, dt=dt, exaggeration=scale, trails=trails, label=False)
 
     def animate_displacements(
         self,
@@ -340,7 +354,7 @@ class CrystalVisualization(SwiftScene):
         frame: str = "cartesian",
         dt: float = 0.04,
         exaggeration: float = 1.0,
-        trails: "Trails | None" = None,
+        trails: "Trails | bool | int | None" = None,
         arrows: Sequence[tuple["VectorArrow", Callable[[int], tuple[np.ndarray, np.ndarray]]]] = (),
         label: bool | str = True,
         callback: Callable[[int], None] | None = None,
@@ -357,7 +371,8 @@ class CrystalVisualization(SwiftScene):
             dt: Real time per frame in seconds (SWIFT runs in real time)
             exaggeration: Extra factor for the displacements (positions stay true to scale)
             trails: Optional :class:`~diffraction.visualization.motion.Trails` (one per site;
-                attached here if not attached yet)
+                attached here if not attached yet); ``True`` / int = default trails with the
+                atom colors over the last 40 / n frames
             arrows: Sequence of ``(VectorArrow, f)`` with ``f(i) -> (origin, vector)`` in scene
                 coordinates for frame i (attached here if needed)
             label: Show the time in a SWIFT side-panel label (str: format, e.g. ``"t = {:.3f} ps"``)
@@ -377,6 +392,7 @@ class CrystalVisualization(SwiftScene):
         if t is None:
             t = np.arange(len(U))
 
+        trails = self._make_trails(trails)
         if trails is not None and trails._history is None:
             trails.attach(self.env, self.site_positions(U[0], exaggeration))
         for arrow, _ in arrows:
